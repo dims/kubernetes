@@ -263,6 +263,9 @@ func testGangReplicaSetPodReplacement(ctx context.Context, f *framework.Framewor
 
 	ginkgo.By("waiting for the Deployment to replace the pod")
 	framework.ExpectNoError(e2epod.WaitForPodNotFoundInNamespace(ctx, c, victim, ns, f.Timeouts.PodDelete), "victim pod %q should be deleted", victim)
+	// The Deployment status can still be the one from before the delete, so wait for the replacement pod itself.
+	_, err = e2epod.WaitForPodsWithLabelRunningReady(ctx, c, ns, labels.SelectorFromSet(podLabels), int(replicas), f.Timeouts.PodStart)
+	framework.ExpectNoError(err, "replacement gang pod should be running and ready")
 	deploy, err = c.AppsV1().Deployments(ns).Get(ctx, deploy.Name, metav1.GetOptions{})
 	framework.ExpectNoError(err)
 	framework.ExpectNoError(e2edeployment.WaitForDeploymentComplete(c, deploy), "deployment should replace the deleted pod")
