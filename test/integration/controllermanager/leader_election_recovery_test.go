@@ -417,6 +417,7 @@ func TestKubeControllerManagerLeaderElectionRecovery(t *testing.T) {
 	// the renew poll, which starts at most one retry period after the last
 	// successful renewal, has failed for a full renew deadline. Renewals are
 	// blocked, so a renew time that old proves the gate has closed.
+	// The renew time is taken before the renewal, which can take up to a renew deadline.
 	const renewDeadline, retryPeriod = 1500 * time.Millisecond, 200 * time.Millisecond
 	failLeaseRenewals.Store(true)
 	var staleLease *coordinationv1.Lease
@@ -426,7 +427,7 @@ func TestKubeControllerManagerLeaderElectionRecovery(t *testing.T) {
 			return false, nil
 		}
 		staleLease = lease
-		return time.Since(lease.Spec.RenewTime.Time) > renewDeadline+2*retryPeriod, nil
+		return time.Since(lease.Spec.RenewTime.Time) > 2*renewDeadline+2*retryPeriod, nil
 	})
 	if err != nil {
 		t.Fatalf("timed out waiting for KCM lease renewals to stop: %v", err)
