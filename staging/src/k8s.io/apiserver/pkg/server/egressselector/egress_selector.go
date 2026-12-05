@@ -211,17 +211,22 @@ func (g *grpcProxier) proxy(ctx context.Context, addr string) (net.Conn, error) 
 		g.cancel(err)
 		return nil, err
 	}
-	return &grpcConn{Conn: c, cancel: g.cancel}, nil
+	return &grpcConn{Conn: c, cancel: g.cancel, done: g.tunnel.Done()}, nil
 }
 
 type grpcConn struct {
 	net.Conn
 	cancel context.CancelCauseFunc
+	done   <-chan struct{}
 }
 
 func (g *grpcConn) Close() error {
 	err := g.Conn.Close()
-	g.cancel(err)
+	// Conn.Close does not wait for the proxy to see the CLOSE_REQ; canceling now would reset the stream.
+	go func() {
+		<-g.done
+		g.cancel(err)
+	}()
 	return err
 }
 

@@ -571,18 +571,38 @@ func TestGRPCProxierCancelsTunnel(t *testing.T) {
 	})
 
 	t.Run("connection close", func(t *testing.T) {
-		clientConn, serverConn := net.Pipe()
-		defer func() {
-			_ = clientConn.Close()
-			_ = serverConn.Close()
-		}()
+		udsName := filepath.Join(t.TempDir(), "proxy.sock")
+		listener, err := net.Listen("unix", udsName)
+		if err != nil {
+			t.Fatalf("failed to listen on UDS: %v", err)
+		}
 
-		tunnelCtx, cancel := context.WithCancelCause(context.Background())
-		proxier := &grpcProxier{
-			tunnel: &fakeGRPCTunnel{dial: func(context.Context, string, string) (net.Conn, error) {
-				return clientConn, nil
-			}},
-			cancel: cancel,
+		proxyErrCh := make(chan error, 1)
+		grpcServer := grpc.NewServer(grpc.StreamInterceptor(func(srv any, ss grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+			err := handler(srv, ss)
+			proxyErrCh <- err
+			return err
+		}))
+		client.RegisterProxyServiceServer(grpcServer, &testGRPCProxyServer{t: t})
+		go func() {
+			_ = grpcServer.Serve(listener)
+		}()
+		t.Cleanup(grpcServer.Stop)
+
+		p, err := (&udsGRPCConnector{udsName: udsName}).connect(t.Context())
+		if err != nil {
+			t.Fatalf("failed to connect to gRPC proxy: %v", err)
+		}
+		proxier := p.(*grpcProxier)
+		cancel, canceled := proxier.cancel, make(chan struct{})
+		proxier.cancel = func(cause error) {
+			select {
+			case <-proxier.tunnel.Done():
+			default:
+				t.Error("tunnel was canceled before it was done")
+			}
+			cancel(cause)
+			close(canceled)
 		}
 
 		conn, err := proxier.proxy(t.Context(), "webhook.default.svc:443")
@@ -592,8 +612,13 @@ func TestGRPCProxierCancelsTunnel(t *testing.T) {
 		if err := conn.Close(); err != nil {
 			t.Fatalf("unexpected close error: %v", err)
 		}
-		if cause := context.Cause(tunnelCtx); !errors.Is(cause, context.Canceled) {
-			t.Fatalf("expected tunnel to be canceled when connection closes, got %v", cause)
+		if err := <-proxyErrCh; err != nil {
+			t.Fatalf("expected proxy to receive CLOSE_REQ and answer it, got %v", err)
+		}
+		select {
+		case <-canceled:
+		case <-time.After(30 * time.Second):
+			t.Fatal("timed out waiting for tunnel to be canceled after connection close")
 		}
 	})
 }
