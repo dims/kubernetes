@@ -256,7 +256,7 @@ type plainResponseWriter struct {
 }
 
 func (p *plainResponseWriter) Write(b []byte) (int, error) {
-	return p.w.Write(b)
+	return responsewriters.WriteBounded(p.w, b)
 }
 
 func (p *plainResponseWriter) Flush() error {

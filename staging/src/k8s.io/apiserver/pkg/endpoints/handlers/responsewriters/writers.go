@@ -163,7 +163,23 @@ const (
 	// Use the length of the first write to recognize streaming implementations.
 	// When streaming JSON first write is "{", while Kubernetes protobuf starts unique 4 byte header.
 	firstWriteStreamingThresholdBytes = 4
+	maxWriteBytes                     = 256 * 1024
 )
+
+// WriteBounded splits a large write: before Go 1.28 an HTTP/2 connection keeps a buffer as large as its largest DATA frame.
+func WriteBounded(w io.Writer, p []byte) (int, error) {
+	written := 0
+	for len(p) > maxWriteBytes {
+		n, err := w.Write(p[:maxWriteBytes])
+		written += n
+		if err != nil {
+			return written, err
+		}
+		p = p[maxWriteBytes:]
+	}
+	n, err := w.Write(p)
+	return written + n, err
+}
 
 type deferredResponseWriter struct {
 	mediaType       string
@@ -235,7 +251,7 @@ func (w *deferredResponseWriter) unbufferedWrite(p []byte) (n int, err error) {
 	}()
 
 	if w.hasWritten {
-		return w.w.Write(p)
+		return WriteBounded(w.w, p)
 	}
 	w.hasWritten = true
 
@@ -262,7 +278,7 @@ func (w *deferredResponseWriter) unbufferedWrite(p []byte) (n int, err error) {
 
 	header.Set("Content-Type", w.mediaType)
 	hw.WriteHeader(w.statusCode)
-	return w.w.Write(p)
+	return WriteBounded(w.w, p)
 }
 
 func (w *deferredResponseWriter) Close() (err error) {

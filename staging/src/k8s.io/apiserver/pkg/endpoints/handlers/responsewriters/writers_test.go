@@ -572,6 +572,28 @@ func TestDeferredResponseWriter_Write(t *testing.T) {
 	}
 }
 
+func TestSerializeObjectBoundsWrites(t *testing.T) {
+	payload := bytes.Repeat([]byte("0123456789abcdef"), 4<<20/16)
+	recorder := &largestWriteRecorder{ResponseRecorder: httptest.NewRecorder()}
+	SerializeObject("application/json", &fakeEncoder{buf: payload}, recorder, &http.Request{URL: &url.URL{Path: "/path"}}, http.StatusOK, nil)
+	if recorder.largest > maxWriteBytes {
+		t.Errorf("largest write to the response: %d bytes, want at most %d", recorder.largest, maxWriteBytes)
+	}
+	if !bytes.Equal(payload, recorder.Body.Bytes()) {
+		t.Errorf("response body differs from the %d bytes that were encoded", len(payload))
+	}
+}
+
+type largestWriteRecorder struct {
+	*httptest.ResponseRecorder
+	largest int
+}
+
+func (r *largestWriteRecorder) Write(p []byte) (int, error) {
+	r.largest = max(r.largest, len(p))
+	return r.ResponseRecorder.Write(p)
+}
+
 func benchmarkChunkingGzip(b *testing.B, count int, chunk []byte) {
 	mockResponseWriter := httptest.NewRecorder()
 	mockResponseWriter.Body = nil
