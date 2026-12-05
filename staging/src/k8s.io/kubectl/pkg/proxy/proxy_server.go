@@ -252,6 +252,7 @@ func (s *Server) ServeOnListener(l net.Listener) error {
 	server := http.Server{
 		Handler: s.handler,
 	}
+	setMaxHeaderValueCount(&server)
 	return server.Serve(l)
 }
 
