@@ -30,6 +30,7 @@ import (
 	"fmt"
 	"math/big"
 	mathrand "math/rand"
+	"os"
 	"reflect"
 	"regexp"
 	"slices"
@@ -471,6 +472,26 @@ func newCSRPEM(t *testing.T) []byte {
 	}
 
 	return p
+}
+
+// Go 1.27 can verify an ML-DSA request, Go 1.26 cannot. Both must reject it.
+func TestValidateCertificateSigningRequestCreateMLDSA(t *testing.T) {
+	// made with go1.27.4: mldsa.GenerateKey(mldsa.MLDSA44()) and x509.CreateCertificateRequest
+	request, err := os.ReadFile("testdata/csr-mldsa44.pem")
+	if err != nil {
+		t.Fatal(err)
+	}
+	el := ValidateCertificateSigningRequestCreate(&capi.CertificateSigningRequest{
+		ObjectMeta: validObjectMeta,
+		Spec: capi.CertificateSigningRequestSpec{
+			Usages:     validUsages,
+			Request:    request,
+			SignerName: validSignerName,
+		},
+	})
+	if len(el) != 1 || el[0].Field != "spec.request" {
+		t.Errorf("expected one error for spec.request, got %v", el)
+	}
 }
 
 func Test_getValidationOptions(t *testing.T) {

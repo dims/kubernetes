@@ -99,7 +99,15 @@ func validateCSR(obj *certificates.CertificateSigningRequest) error {
 		return err
 	}
 	// check that the signature is valid
-	return csr.CheckSignature()
+	if err := csr.CheckSignature(); err != nil {
+		return err
+	}
+	// Go 1.27 also verifies ML-DSA, which this release has never accepted.
+	switch csr.PublicKey.(type) {
+	case *rsa.PublicKey, *ecdsa.PublicKey, ed25519.PublicKey:
+		return nil
+	}
+	return fmt.Errorf("%v keys cannot be used for requests", csr.PublicKeyAlgorithm)
 }
 
 func validateCertificate(pemData []byte) error {
