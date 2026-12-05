@@ -24,10 +24,12 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	netutils "k8s.io/utils/net"
@@ -936,6 +938,39 @@ func TestPingTimeoutSeconds(t *testing.T) {
 	t.Setenv("HTTP2_PING_TIMEOUT_SECONDS", "illegal value")
 	if e, a := 15, pingTimeoutSeconds(); e != a {
 		t.Errorf("expected %d, got %d", e, a)
+	}
+}
+
+func TestSetTransportDefaultsCloneHTTP2HealthCheck(t *testing.T) {
+	t.Setenv("HTTP2_READ_IDLE_TIMEOUT_SECONDS", "1")
+	t.Setenv("HTTP2_PING_TIMEOUT_SECONDS", "1")
+	ts := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	ts.EnableHTTP2 = true
+	ts.StartTLS()
+	defer ts.Close()
+
+	lb := newLB(t, ts.Listener.Addr().String())
+	defer lb.ln.Close()
+	stopCh, stoppedCh := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stoppedCh)
+		lb.serve(stopCh)
+	}()
+
+	transport := SetTransportDefaults(&http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}).Clone()
+	c := &http.Client{Transport: transport, Timeout: 10 * time.Second}
+	resp, err := c.Get("https://" + lb.ln.Addr().String())
+	if err != nil {
+		t.Fatalf("unexpected error: %+v", err)
+	}
+	resp.Body.Close()
+
+	// The LB stops proxying, so the server is silent on this connection.
+	close(stopCh)
+	<-stoppedCh
+	_, err = c.Get("https://" + lb.ln.Addr().String())
+	if !IsHTTP2ConnectionLost(err) {
+		t.Fatalf("expected HTTP2ConnectionLost error, got %v", err)
 	}
 }
 

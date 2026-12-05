@@ -18,6 +18,7 @@ package net
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -190,6 +191,12 @@ func configureHTTP2Transport(t *http.Transport) error {
 	// https://github.com/kubernetes/kubernetes/issues/87615.
 	t2.ReadIdleTimeout = time.Duration(readIdleTimeoutSeconds()) * time.Second
 	t2.PingTimeout = time.Duration(pingTimeoutSeconds()) * time.Second
+	// http.Transport.Clone copies HTTP2 but, since Go 1.27, not t2.
+	if t.HTTP2 == nil {
+		t.HTTP2 = &http.HTTP2Config{}
+	}
+	t.HTTP2.SendPingTimeout = cmp.Or(t.HTTP2.SendPingTimeout, t2.ReadIdleTimeout)
+	t.HTTP2.PingTimeout = cmp.Or(t.HTTP2.PingTimeout, t2.PingTimeout)
 	return nil
 }
 
