@@ -270,7 +270,7 @@ var _ = common.SIGDescribe("LoadBalancers", feature.LoadBalancer, func() {
 	f.It("should be able to change the type and ports of a UDP service", f.WithSlow(), func(ctx context.Context) {
 		// FIXME: some cloud providers do not support UDP LoadBalancers
 
-		loadBalancerLagTimeout := e2eservice.LoadBalancerLagTimeoutDefault
+		loadBalancerLagTimeout := e2eservice.GetServiceLoadBalancerPropagationTimeout(ctx, cs)
 		loadBalancerCreateTimeout := e2eservice.GetServiceLoadBalancerCreationTimeout(ctx, cs)
 
 		// This test is more monolithic than we'd like because LB turnup can be
@@ -1065,7 +1065,7 @@ var _ = common.SIGDescribe("LoadBalancers ExternalTrafficPolicy: Local", feature
 		ingressIP := e2eservice.GetIngressPoint(&svc.Status.LoadBalancer.Ingress[0])
 
 		ginkgo.By("reading clientIP using the TCP service's service port via its external VIP")
-		clientIPPort, err := GetHTTPContent(ingressIP, svcTCPPort, e2eservice.KubeProxyLagTimeout, "/clientip")
+		clientIPPort, err := GetHTTPContent(ingressIP, svcTCPPort, e2eservice.GetServiceLoadBalancerPropagationTimeout(ctx, cs), "/clientip")
 		framework.ExpectNoError(err)
 		framework.Logf("ClientIP detected by target pod using VIP:SvcPort is %s", clientIPPort)
 
@@ -1131,6 +1131,7 @@ var _ = common.SIGDescribe("LoadBalancers ExternalTrafficPolicy: Local", feature
 
 		ingressIP := e2eservice.GetIngressPoint(&svc.Status.LoadBalancer.Ingress[0])
 		svcTCPPort := int(svc.Spec.Ports[0].Port)
+		loadBalancerPropagationTimeout := e2eservice.GetServiceLoadBalancerPropagationTimeout(ctx, cs)
 
 		const threshold = 2
 		config := e2enetwork.NewNetworkingTestConfig(ctx, f)
@@ -1156,7 +1157,7 @@ var _ = common.SIGDescribe("LoadBalancers ExternalTrafficPolicy: Local", feature
 				for ip := range internalIPs {
 					// Make sure the loadbalancer picked up the health check change.
 					// Confirm traffic can reach backend through LB before checking healthcheck nodeport.
-					e2eservice.TestReachableHTTP(ctx, ingressIP, svcTCPPort, e2eservice.KubeProxyLagTimeout)
+					e2eservice.TestReachableHTTP(ctx, ingressIP, svcTCPPort, loadBalancerPropagationTimeout)
 					expectedSuccess := n == endpointNodeName
 					port := strconv.Itoa(healthCheckNodePort)
 					ipPort := net.JoinHostPort(ip, port)
