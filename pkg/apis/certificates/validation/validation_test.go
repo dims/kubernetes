@@ -474,7 +474,7 @@ func newCSRPEM(t *testing.T) []byte {
 	return p
 }
 
-// Go 1.27 can verify an ML-DSA request, Go 1.26 cannot. Both must reject it.
+// Go 1.27 can verify an ML-DSA request, Go 1.26 cannot. Both must reject it the same way.
 func TestValidateCertificateSigningRequestCreateMLDSA(t *testing.T) {
 	// made with go1.27.4: mldsa.GenerateKey(mldsa.MLDSA44()) and x509.CreateCertificateRequest
 	request, err := os.ReadFile("testdata/csr-mldsa44.pem")
@@ -489,8 +489,8 @@ func TestValidateCertificateSigningRequestCreateMLDSA(t *testing.T) {
 			SignerName: validSignerName,
 		},
 	})
-	if len(el) != 1 || el[0].Field != "spec.request" {
-		t.Errorf("expected one error for spec.request, got %v", el)
+	if len(el) != 1 || el[0].Field != "spec.request" || !strings.Contains(el[0].Detail, "unsupported public key type") {
+		t.Errorf("expected one unsupported public key type error for spec.request, got %v", el)
 	}
 }
 

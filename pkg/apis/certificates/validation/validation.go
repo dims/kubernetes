@@ -98,16 +98,14 @@ func validateCSR(obj *certificates.CertificateSigningRequest) error {
 	if err != nil {
 		return err
 	}
-	// check that the signature is valid
-	if err := csr.CheckSignature(); err != nil {
-		return err
-	}
-	// Go 1.27 also verifies ML-DSA, which this release has never accepted.
+	// Go 1.27 also verifies ML-DSA, which this release has never accepted; Go 1.26 leaves PublicKey nil for it.
 	switch csr.PublicKey.(type) {
 	case *rsa.PublicKey, *ecdsa.PublicKey, ed25519.PublicKey:
-		return nil
+	default:
+		return fmt.Errorf("unsupported public key type; supported types are RSA, ECDSA, and Ed25519")
 	}
-	return fmt.Errorf("%v keys cannot be used for requests", csr.PublicKeyAlgorithm)
+	// check that the signature is valid
+	return csr.CheckSignature()
 }
 
 func validateCertificate(pemData []byte) error {
