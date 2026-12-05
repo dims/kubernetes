@@ -69,9 +69,13 @@ func (f *managedFieldsUpdater) Update(liveObj, newObj runtime.Object, managed Ma
 
 // Apply implements Manager.
 func (f *managedFieldsUpdater) Apply(liveObj, appliedObj runtime.Object, managed Managed, fieldManager string, force bool) (runtime.Object, Managed, error) {
+	last := managed.Fields()[fieldManager]
 	object, managed, err := f.fieldManager.Apply(liveObj, appliedObj, managed, fieldManager, force)
 	if err != nil {
 		return object, managed, err
+	}
+	if vs, ok := managed.Fields()[fieldManager]; ok && last != nil && vs.APIVersion() == last.APIVersion() && vs.Set().Equals(last.Set()) {
+		managed.Fields()[fieldManager] = last
 	}
 	if object != nil {
 		managed.Times()[fieldManager] = &metav1.Time{Time: time.Now().UTC()}

@@ -1203,3 +1203,57 @@ func TestUpdateSkipsLiveManagedFieldsConversion(t *testing.T) {
 		t.Fatalf("expected 2 managedFields entries on updated object, got %d", got)
 	}
 }
+
+func TestUnchangedSetKeepsFieldsV1Bytes(t *testing.T) {
+	gvk := schema.FromAPIVersionAndKind("apps/v1", "Deployment")
+	fm := managedfieldstest.NewFakeFieldManager(fakeTypeConverter, gvk)
+
+	// structured-merge-diff v6 wrote "&" and "<" in a set value as \u0026 and \u003c, v7 writes them as they are.
+	stored := `{"f:metadata":{"f:finalizers":{"v:\"a\\u0026b\"":{},"v:\"c\\u003cd\"":{}}}}`
+	live := &metav1.PartialObjectMetadata{
+		TypeMeta: metav1.TypeMeta{APIVersion: "apps/v1", Kind: "Deployment"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:       "deployment",
+			Finalizers: []string{"a&b", "c<d"},
+			ManagedFields: []metav1.ManagedFieldsEntry{{
+				Manager:    "fieldmanager_a",
+				Operation:  metav1.ManagedFieldsOperationApply,
+				APIVersion: "apps/v1",
+				FieldsType: "FieldsV1",
+				FieldsV1:   metav1.NewFieldsV1(stored),
+			}},
+		},
+	}
+	applied := &unstructured.Unstructured{Object: map[string]interface{}{
+		"apiVersion": "apps/v1",
+		"kind":       "Deployment",
+		"metadata": map[string]interface{}{
+			"name":       "deployment",
+			"finalizers": []interface{}{"a&b", "c<d"},
+		},
+	}}
+	reordered := live.DeepCopy()
+	reordered.ManagedFields[0].FieldsV1 = metav1.NewFieldsV1(`{"f:metadata":{"f:finalizers":{"v:\"c<d\"":{},"v:\"a&b\"":{}}}}`)
+	removed := live.DeepCopy()
+	removed.Finalizers = []string{"a&b"}
+
+	for _, tc := range []struct {
+		name string
+		do   func() (runtime.Object, error)
+		want string
+	}{
+		{"no-op apply", func() (runtime.Object, error) { return fm.Apply(live, applied, "fieldmanager_a", false) }, stored},
+		{"no-op update", func() (runtime.Object, error) { return fm.Update(live, live.DeepCopy(), "fieldmanager_b") }, stored},
+		{"update that sends other bytes for the same set", func() (runtime.Object, error) { return fm.Update(live, reordered, "fieldmanager_b") }, `{"f:metadata":{"f:finalizers":{"v:\"a&b\"":{},"v:\"c<d\"":{}}}}`},
+		{"update that removes a finalizer", func() (runtime.Object, error) { return fm.Update(live, removed, "fieldmanager_b") }, `{"f:metadata":{"f:finalizers":{"v:\"a&b\"":{}}}}`},
+	} {
+		obj, err := tc.do()
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		managedFields := obj.(*metav1.PartialObjectMetadata).ManagedFields
+		if len(managedFields) != 1 || managedFields[0].FieldsV1.GetRawString() != tc.want {
+			t.Errorf("%s: expected fieldsV1 %s, got %v", tc.name, tc.want, managedFields)
+		}
+	}
+}

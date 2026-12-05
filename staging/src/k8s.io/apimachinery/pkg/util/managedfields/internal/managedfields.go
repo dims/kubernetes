@@ -168,7 +168,12 @@ func decodeVersionedSet(encodedVersionedSet *metav1.ManagedFieldsEntry) (version
 	if err != nil {
 		return nil, fmt.Errorf("error decoding set: %v", err)
 	}
-	return fieldpath.NewVersionedSet(&set, fieldpath.APIVersion(encodedVersionedSet.APIVersion), encodedVersionedSet.Operation == metav1.ManagedFieldsOperationApply), nil
+	return storedSet{fieldpath.NewVersionedSet(&set, fieldpath.APIVersion(encodedVersionedSet.APIVersion), encodedVersionedSet.Operation == metav1.ManagedFieldsOperationApply), fields}, nil
+}
+
+type storedSet struct {
+	fieldpath.VersionedSet
+	fields metav1.FieldsV1
 }
 
 // encodeManagedFields converts ManagedFields from the format used by
@@ -239,6 +244,10 @@ func encodeManagerVersionedSet(manager string, versionedSet fieldpath.VersionedS
 		encodedVersionedSet.Operation = metav1.ManagedFieldsOperationApply
 	}
 	encodedVersionedSet.FieldsType = "FieldsV1"
+	if stored, ok := versionedSet.(storedSet); ok {
+		encodedVersionedSet.FieldsV1 = stored.fields.DeepCopy()
+		return encodedVersionedSet, nil
+	}
 	fields, err := SetToFields(*versionedSet.Set())
 	if err != nil {
 		return nil, fmt.Errorf("error encoding set: %v", err)

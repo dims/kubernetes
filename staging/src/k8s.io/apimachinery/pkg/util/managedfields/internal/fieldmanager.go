@@ -19,6 +19,7 @@ package internal
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"time"
 
 	"sigs.k8s.io/structured-merge-diff/v7/merge"
@@ -104,6 +105,13 @@ func decodeLiveOrNew(liveObj, newObj runtime.Object, ignoreManagedFieldsFromRequ
 	managed, err := DecodeManagedFields(newAccessor.GetManagedFields())
 	if err != nil || len(managed.Fields()) == 0 {
 		return emptyManagedFieldsOnErr(DecodeManagedFields(liveAccessor.GetManagedFields()))
+	}
+	// A request must not choose the FieldsV1 bytes that are stored: keep only bytes that the live object has.
+	live := liveAccessor.GetManagedFields()
+	for manager, vs := range managed.Fields() {
+		if s, ok := vs.(storedSet); ok && !slices.ContainsFunc(live, func(e metav1.ManagedFieldsEntry) bool { return e.FieldsV1 != nil && e.FieldsV1.Equal(s.fields) }) {
+			managed.Fields()[manager] = s.VersionedSet
+		}
 	}
 	return managed, nil
 }
