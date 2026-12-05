@@ -197,6 +197,8 @@ func configureHTTP2Transport(t *http.Transport) error {
 	}
 	t.HTTP2.SendPingTimeout = cmp.Or(t.HTTP2.SendPingTimeout, t2.ReadIdleTimeout)
 	t.HTTP2.PingTimeout = cmp.Or(t.HTTP2.PingTimeout, t2.PingTimeout)
+	// Go 1.27 clients advertise 1 MiB when this is unset, Go 1.26 clients 16 KiB.
+	t.HTTP2.MaxReadFrameSize = cmp.Or(t.HTTP2.MaxReadFrameSize, 16<<10)
 	return nil
 }
 

@@ -28,10 +28,12 @@ import (
 	"net/url"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"golang.org/x/net/http2"
 	netutils "k8s.io/utils/net"
 )
 
@@ -971,6 +973,35 @@ func TestSetTransportDefaultsCloneHTTP2HealthCheck(t *testing.T) {
 	_, err = c.Get("https://" + lb.ln.Addr().String())
 	if !IsHTTP2ConnectionLost(err) {
 		t.Fatalf("expected HTTP2ConnectionLost error, got %v", err)
+	}
+}
+
+func TestSetTransportDefaultsHTTP2MaxFrameSize(t *testing.T) {
+	var size atomic.Uint32
+	ts := httptest.NewUnstartedServer(nil)
+	ts.EnableHTTP2 = true
+	// Read the client's SETTINGS frame, then close the connection.
+	ts.Config.TLSNextProto = map[string]func(*http.Server, *tls.Conn, http.Handler){
+		"h2": func(_ *http.Server, c *tls.Conn, _ http.Handler) {
+			_, _ = io.CopyN(io.Discard, c, int64(len(http2.ClientPreface)))
+			f, err := http2.NewFramer(io.Discard, c).ReadFrame()
+			if sf, ok := f.(*http2.SettingsFrame); ok {
+				v, _ := sf.Value(http2.SettingMaxFrameSize)
+				size.Store(v)
+			} else {
+				t.Errorf("expected a SETTINGS frame, got %v, %v", f, err)
+			}
+		},
+	}
+	ts.StartTLS()
+	defer ts.Close()
+
+	transport := SetTransportDefaults(&http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}})
+	for name, rt := range map[string]http.RoundTripper{"transport": transport, "clone": transport.Clone()} {
+		_, _ = (&http.Client{Transport: rt}).Get(ts.URL) // fails when the server closes the connection
+		if got := size.Swap(0); got != 16384 {
+			t.Errorf("%s: expected SETTINGS_MAX_FRAME_SIZE 16384, got %d", name, got)
+		}
 	}
 }
 
