@@ -1275,6 +1275,12 @@ func (dsc *DaemonSetsController) updateDaemonSetStatus(ctx context.Context, ds *
 	if ds.Spec.MinReadySeconds > 0 && numberReady != numberAvailable {
 		dsc.enqueueDaemonSetAfter(ds, time.Duration(ds.Spec.MinReadySeconds)*time.Second)
 	}
+	// The queue keeps one delayed entry per DaemonSet, so also wake up when the next pod becomes available.
+	for _, pods := range nodeToDaemonPods {
+		if nextCheck := controller.FindMinNextPodAvailabilityCheck(pods, ds.Spec.MinReadySeconds, now, dsc.failedPodsBackoff.Clock); nextCheck != nil {
+			dsc.enqueueDaemonSetAfter(ds, *nextCheck)
+		}
+	}
 	return nil
 }
 

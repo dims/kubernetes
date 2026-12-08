@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -3467,6 +3468,15 @@ func TestSurgeDeletesUnreadyOldPods(t *testing.T) {
 	}
 }
 
+type fakeQueue struct {
+	workqueue.TypedRateLimitingInterface[string]
+	delays []time.Duration
+}
+
+func (f *fakeQueue) AddAfter(key string, delay time.Duration) {
+	f.delays = append(f.delays, delay)
+}
+
 func TestSurgePreservesOldReadyWithUnsatisfiedMinReady(t *testing.T) {
 	_, ctx := ktesting.NewTestContext(t)
 	ds := newDaemonSet("foo")
@@ -3476,6 +3486,8 @@ func TestSurgePreservesOldReadyWithUnsatisfiedMinReady(t *testing.T) {
 	if err != nil {
 		t.Fatalf("error creating DaemonSets controller: %v", err)
 	}
+	queue := &fakeQueue{TypedRateLimitingInterface: manager.queue}
+	manager.queue = queue
 	manager.dsStore.Add(ds)
 	addNodes(manager.nodeStore, 0, 5, nil)
 
@@ -3509,6 +3521,11 @@ func TestSurgePreservesOldReadyWithUnsatisfiedMinReady(t *testing.T) {
 	expected := sets.NewString(oldExcessReadyPod.Name)
 	if !actual.Equal(expected) {
 		t.Errorf("unexpected deletes\nexpected: %v\n  actual: %v", expected.List(), actual.List())
+	}
+
+	// the newest pod on node-1 becomes available 5s later, and the DaemonSet must be synced then to delete the old pod
+	if !slices.Contains(queue.delays, 5*time.Second) {
+		t.Errorf("expected a sync after 5s, got %v", queue.delays)
 	}
 }
 
