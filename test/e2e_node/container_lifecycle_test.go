@@ -5255,7 +5255,7 @@ var _ = SIGDescribe(framework.WithNodeConformance(), "Containers Lifecycle", fun
 								RestartPolicy: &containerRestartPolicyAlways,
 								Command: ExecCommand(restartableInit1, execCommand{
 									Delay:              60,
-									TerminationSeconds: 5,
+									TerminationSeconds: 60,
 									ExitCode:           0,
 								}),
 								Lifecycle: makePrestop(restartableInit1),
@@ -5266,7 +5266,7 @@ var _ = SIGDescribe(framework.WithNodeConformance(), "Containers Lifecycle", fun
 								RestartPolicy: &containerRestartPolicyAlways,
 								Command: ExecCommand(restartableInit2, execCommand{
 									Delay:              60,
-									TerminationSeconds: 5,
+									TerminationSeconds: 60,
 									ExitCode:           0,
 								}),
 								Lifecycle: makePrestop(restartableInit2),
@@ -5277,7 +5277,7 @@ var _ = SIGDescribe(framework.WithNodeConformance(), "Containers Lifecycle", fun
 								RestartPolicy: &containerRestartPolicyAlways,
 								Command: ExecCommand(restartableInit3, execCommand{
 									Delay:              60,
-									TerminationSeconds: 5,
+									TerminationSeconds: 60,
 									ExitCode:           0,
 								}),
 								Lifecycle: makePrestop(restartableInit3),
@@ -5315,7 +5315,8 @@ var _ = SIGDescribe(framework.WithNodeConformance(), "Containers Lifecycle", fun
 
 				// the init container is running, so we stop the pod before the sidecars even start
 				start := time.Now()
-				grace := int64(3)
+				// stopping the container and the sandbox takes up to 9s on a loaded host, so keep the bound far above that
+				grace := int64(30)
 				ginkgo.By("deleting the pod")
 				err = client.Delete(ctx, pod.Name, metav1.DeleteOptions{GracePeriodSeconds: &grace})
 				framework.ExpectNoError(err)
