@@ -303,8 +303,12 @@ func validateDaemonSetPodsAndMarkReady(
 			if podutil.IsPodPhaseTerminal(pod.Status.Phase) {
 				continue
 			}
+			// A pod that is not bound yet cannot be marked ready, so it must not end the wait.
+			if len(pod.Spec.NodeName) == 0 {
+				continue
+			}
 			nonTerminatedPods++
-			if !podutil.IsPodReady(pod) && len(pod.Spec.NodeName) != 0 {
+			if !podutil.IsPodReady(pod) {
 				podCopy := pod.DeepCopy()
 				podCopy.Status = v1.PodStatus{
 					Phase:      v1.PodRunning,
@@ -807,7 +811,8 @@ func TestInsufficientCapacityNode(t *testing.T) {
 		}
 
 		// 2 pods are created. But only one of two Pods is scheduled by default scheduler.
-		validateDaemonSetPodsAndMarkReady(podClient, podInformer, 2, t)
+		validateDaemonSetPodsActive(podClient, podInformer, 2, t)
+		validateDaemonSetPodsAndMarkReady(podClient, podInformer, 1, t)
 		validateDaemonSetStatus(dsClient, ds.Name, 1, t)
 	})
 }
