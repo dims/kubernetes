@@ -42,6 +42,7 @@ type TopologyCache struct {
 	cpuRatiosByZone         map[string]float64
 	endpointsByService      map[string]map[discovery.AddressType]EndpointZoneInfo
 	hintsPopulatedByService sets.Set[string]
+	waitingForNodeInfo      sets.Set[string]
 }
 
 // EndpointZoneInfo tracks the distribution of endpoints across zones for a
@@ -63,6 +64,7 @@ func NewTopologyCache() *TopologyCache {
 		cpuRatiosByZone:         map[string]float64{},
 		endpointsByService:      map[string]map[discovery.AddressType]EndpointZoneInfo{},
 		hintsPopulatedByService: sets.Set[string]{},
+		waitingForNodeInfo:      sets.Set[string]{},
 	}
 }
 
@@ -73,6 +75,11 @@ func (t *TopologyCache) GetOverloadedServices() []string {
 	defer t.lock.Unlock()
 
 	svcKeys := []string{}
+	if t.cpuRatiosByZone != nil {
+		// Services without hints for lack of node information are not in endpointsByService.
+		svcKeys = t.waitingForNodeInfo.UnsortedList()
+		t.waitingForNodeInfo.Clear()
+	}
 	for svcKey, eziByAddrType := range t.endpointsByService {
 		for _, ezi := range eziByAddrType {
 			if serviceOverloaded(ezi, t.cpuRatiosByZone) {
@@ -89,7 +96,7 @@ func (t *TopologyCache) GetOverloadedServices() []string {
 // lists of EndpointSlices to create and update.
 func (t *TopologyCache) AddHints(logger klog.Logger, si *SliceInfo) ([]*discovery.EndpointSlice, []*discovery.EndpointSlice, []*EventBuilder) {
 	totalEndpoints := si.getTotalReadyEndpoints()
-	allocations, allocationsEvent := t.getAllocations(totalEndpoints)
+	allocations, allocationsEvent := t.getAllocations(si.ServiceKey, totalEndpoints)
 	events := []*EventBuilder{}
 	if allocationsEvent != nil {
 		logger.Info(allocationsEvent.Message+", removing hints", "key", si.ServiceKey, "addressType", si.AddressType)
@@ -281,12 +288,13 @@ func (t *TopologyCache) hasPopulatedHintsLocked(serviceKey string) bool {
 // getAllocations returns a set of minimum and maximum allocations per zone. If
 // it is not possible to provide allocations that are below the overload
 // threshold, a nil value will be returned.
-func (t *TopologyCache) getAllocations(numEndpoints int) (map[string]allocation, *EventBuilder) {
+func (t *TopologyCache) getAllocations(serviceKey string, numEndpoints int) (map[string]allocation, *EventBuilder) {
 	t.lock.Lock()
 	defer t.lock.Unlock()
 
 	// it is similar to checking !t.sufficientNodeInfo
 	if t.cpuRatiosByZone == nil {
+		t.waitingForNodeInfo.Insert(serviceKey)
 		return nil, &EventBuilder{
 			EventType: v1.EventTypeWarning,
 			Reason:    "TopologyAwareHintsDisabled",

@@ -2030,6 +2030,7 @@ func TestUpdateNode(t *testing.T) {
 	assert.Equal(t, 1, esController.topologyQueue.Len())
 	esController.processNextTopologyWorkItem(logger)
 	assert.Equal(t, 0, esController.topologyQueue.Len())
+	assert.Equal(t, 1, esController.serviceQueue.Len())
 	_, _, eventsBuilders = esController.topologyCache.AddHints(logger, sliceInfo)
 	require.Len(t, eventsBuilders, 1)
 	assert.Contains(t, eventsBuilders[0].Message, topologycache.TopologyAwareHintsEnabled)
