@@ -133,8 +133,8 @@ func (c *CRDFinalizer) sync(ctx context.Context, key string) error {
 		Message: "CustomResource deletion is in progress",
 	})
 	crd, err = c.crdClient.CustomResourceDefinitions().UpdateStatus(ctx, crd, metav1.UpdateOptions{})
-	if apierrors.IsNotFound(err) || apierrors.IsConflict(err) {
-		// deleted or changed in the meantime, we'll get called again
+	if apierrors.IsNotFound(err) {
+		// deleted in the meantime
 		return nil
 	}
 	if err != nil {
@@ -171,8 +171,8 @@ func (c *CRDFinalizer) sync(ctx context.Context, key string) error {
 
 	apiextensionshelpers.CRDRemoveFinalizer(crd, apiextensionsv1.CustomResourceCleanupFinalizer)
 	_, err = c.crdClient.CustomResourceDefinitions().UpdateStatus(ctx, crd, metav1.UpdateOptions{})
-	if apierrors.IsNotFound(err) || apierrors.IsConflict(err) {
-		// deleted or changed in the meantime, we'll get called again
+	if apierrors.IsNotFound(err) {
+		// deleted in the meantime
 		return nil
 	}
 	return err
@@ -303,6 +303,12 @@ func (c *CRDFinalizer) processNextWorkItem(ctx context.Context) bool {
 	err := c.syncFn(ctx, key)
 	if err == nil {
 		c.queue.Forget(key)
+		return true
+	}
+
+	// a conflict is normal when the lister is behind, so it is retried without logging
+	if apierrors.IsConflict(err) {
+		c.queue.AddRateLimited(key)
 		return true
 	}
 
