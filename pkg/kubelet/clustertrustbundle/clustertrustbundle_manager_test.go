@@ -594,6 +594,31 @@ func testGetTrustAnchorsBySignerNameCaching[T clusterTrustBundle](tCtx ktesting.
 	}()
 }
 
+func TestNormalizeTrustAnchorsStableOrder(t *testing.T) {
+	tCtx := ktesting.Init(t)
+
+	ctbManager, _ := NewGAInformerManager(tCtx, informers.NewSharedInformerFactoryWithOptions(fake.NewSimpleClientset(), 0), 256, 5*time.Minute)
+	m := ctbManager.(*InformerManager[certificatesv1.ClusterTrustBundle])
+
+	var roots string
+	for i := range 8 {
+		roots += mustMakeRoot(t, fmt.Sprint(i))
+	}
+	ctbList := []*certificatesv1.ClusterTrustBundle{mustMakeGACTB("ctb", "foo.bar/a", nil, roots)}
+
+	wantBundle, err := m.normalizeTrustAnchors(ctbList)
+	if err != nil {
+		t.Fatalf("Got error while calling normalizeTrustAnchors: %v", err)
+	}
+	gotBundle, err := m.normalizeTrustAnchors(ctbList)
+	if err != nil {
+		t.Fatalf("Got error while calling normalizeTrustAnchors: %v", err)
+	}
+	if !bytes.Equal(gotBundle, wantBundle) {
+		t.Errorf("Trust anchors came back in a different order when normalized again")
+	}
+}
+
 func mustMakeRoot(t ktesting.TB, cn string) string {
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
