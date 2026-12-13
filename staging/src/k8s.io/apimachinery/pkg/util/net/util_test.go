@@ -129,6 +129,8 @@ func (lb *tcpLB) serve(stopCh chan struct{}) {
 	if err != nil {
 		lb.t.Fatalf("failed to accept: %v", err)
 	}
+	// Once unreferenced, the conn is closed by its finalizer and the client sees EOF.
+	lb.t.Cleanup(func() { _ = conn.Close() })
 	lb.handleConnection(conn, stopCh)
 }
 
