@@ -558,6 +558,14 @@ var _ = SIGDescribe(framework.WithNodeConformance(), "Containers Lifecycle", fun
 									TerminationSeconds: containerTerminationSeconds,
 									ExitCode:           1,
 								}),
+								StartupProbe: &v1.Probe{
+									ProbeHandler: v1.ProbeHandler{
+										Exec: &v1.ExecAction{
+											Command: []string{"test", "-f", "started"},
+										},
+									},
+									PeriodSeconds: 1,
+								},
 							},
 						},
 					},
@@ -571,7 +579,8 @@ var _ = SIGDescribe(framework.WithNodeConformance(), "Containers Lifecycle", fun
 				pod := client.Create(ctx, originalPodSpec)
 
 				ginkgo.By("Running the pod", func() {
-					err := e2epod.WaitForPodRunningInNamespace(ctx, f.ClientSet, pod)
+					// A SIGTERM that arrives before the container's trap is set is dropped.
+					err := e2epod.WaitForPodContainerStarted(ctx, f.ClientSet, pod.Namespace, pod.Name, 0, f.Timeouts.PodStart)
 					framework.ExpectNoError(err)
 				})
 
